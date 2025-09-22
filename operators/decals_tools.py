@@ -56,6 +56,7 @@ class Duckx_OT_DecalRing(Operator):
     def execute(self, context):
         scene = context.scene
         duckx_tools = scene.duckx_tools
+        bpy.context.scene.tool_settings.use_mesh_automerge = False
         bpy.ops.wm.tool_set_by_id(name="builtin.move")
         if self.decalAxis == "Y":
             decalStart = (0, -self.height*0.5, 0)

@@ -4,6 +4,10 @@ operators/__pycache__/
 *.py[cod]
 *$py.class
 
+
+# Duckx
+setting.json
+
 # C extensions
 *.so
 
