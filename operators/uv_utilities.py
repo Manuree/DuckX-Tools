@@ -196,6 +196,8 @@ class Duckx_OT_UVRotation(Operator):
                 context.mode == 'EDIT_MESH')    
 
     def invoke(self, context, event):
+        if context.area.type == 'IMAGE_EDITOR':
+            return self.execute(context)
         bpy.ops.mesh.select_mode(type='FACE')
         if self.start_modal:
             context.window_manager.modal_handler_add(self)
@@ -299,15 +301,15 @@ class Duckx_OT_UVRotation(Operator):
         else:
             angle = self.angle
             
-            if bpy.context.scene.tool_settings.use_uv_select_sync == True:
-                uvSync = True
-            else:
-                uvSync = False
+            # if bpy.context.scene.tool_settings.use_uv_select_sync == True:
+            #     uvSync = True
+            # else:
+            #     uvSync = False
             
             if not context.area.type == 'IMAGE_EDITOR':
                 bpy.context.area.ui_type = 'UV'
                 bpy.context.scene.tool_settings.use_uv_select_sync = False
-                bpy.ops.uv.select_all(action='SELECT')
+                bpy.ops.uv.select_all(action='DESELECT')
                 space_data = context.space_data
                 current_pivot_point = space_data.pivot_point
                 space_data.pivot_point = 'CENTER'
@@ -317,10 +319,10 @@ class Duckx_OT_UVRotation(Operator):
             else:
                 bpy.ops.transform.rotate(value=math.radians(angle), use_proportional_edit=False)
             
-            if uvSync == True:
-                bpy.context.scene.tool_settings.use_uv_select_sync = True
-            else:
-                bpy.context.scene.tool_settings.use_uv_select_sync = False
+            # if uvSync == True:
+            #     bpy.context.scene.tool_settings.use_uv_select_sync = True
+            # else:
+            #     bpy.context.scene.tool_settings.use_uv_select_sync = False
         self.hold_shift = False
         return {'FINISHED'}
 
