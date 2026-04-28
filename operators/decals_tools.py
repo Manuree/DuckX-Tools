@@ -68,148 +68,226 @@ class Duckx_OT_DecalRing(Operator):
             decalStart = (0, 0, -self.height*0.5)
             decalEnd = (0, 0, self.height)
 
-        obj = context.edit_object
+        obj = bpy.context.edit_object
         me = obj.data
         bm = bmesh.from_edit_mesh(me)
         bm.faces.ensure_lookup_table()
-        
-        print("Find material index")
-        material = duckx_tools.decal_ring_mat
-        ob = bpy.context.active_object
-        mat=False
-        if material is not None:
-            for i, slot in enumerate(ob.material_slots):
-                if slot.material == material:
-                    print("Index Match")
-                    ob.active_material_index = i
-                    mat=True
-                    break
-            if mat==False:
-                print("Add material to slot and assign to object")
-                ob.data.materials.append(material)
-                if material is not None:
-                    mat_found = False
-                    for i, slot in enumerate(ob.material_slots):
-                        if slot.material == material:
-                            print("Index Match")
-                            ob.active_material_index = i
-                            mat_found = True
-                            break
-                    if not mat_found:
-                        print("Add material to slot and assign to object")
-                        ob.data.materials.append(material)
-                        ob.active_material_index = len(ob.material_slots) - 1  # index ของ slot ล่าสุด
+
+        # ==========================================
+        # 1 & 2. สร้าง Layer ชั่วคราว ค้นหา Island และ Tag ทันที
+        # ==========================================
+        # สร้าง หรือดึง Layer สำหรับเก็บ Tag
+        tag_layer = bm.faces.layers.int.get("temp_island_tag") or bm.faces.layers.int.new("temp_island_tag")
+
+        # ล้างค่า Tag เก่าทั้งหมด (เพื่อความปลอดภัยหากรันซ้ำ)
+        for f in bm.faces:
+            f[tag_layer] = 0
+
+        # ดึง Face ที่ถูกเลือกทั้งหมด
+        selected_faces = set(f for f in bm.faces if f.select)
+        island_id = 1
+
+        # Flood-fill หาความเชื่อมโยง
+        while selected_faces:
+            start_face = selected_faces.pop()
+            faces_to_check = [start_face]
+            
+            while faces_to_check:
+                f = faces_to_check.pop()
+                
+                # *** กำหนด ID ลง Tag Layer ทันที ไม่ต้องเก็บ Face ลง List ***
+                f[tag_layer] = island_id 
+                
+                # หา Face ที่เชื่อมต่อกัน
+                for edge in f.edges:
+                    for linked_face in edge.link_faces:
+                        if linked_face in selected_faces:
+                            selected_faces.remove(linked_face)
+                            faces_to_check.append(linked_face)
+                            
+            # ขยับ ID ไปเป็นของ Island ถัดไป
+            island_id += 1
+
+        num_islands = island_id - 1
+
+        # อัปเดต mesh ให้ระบบจำ Tag ได้ (เซฟข้อมูลลง Object)
+        bmesh.update_edit_mesh(me)
+
+        # ==========================================
+        # 3. วนลูปการทำงานทีละ Island (เหมือนเดิม)
+        # ==========================================
+        for current_id in range(1, num_islands + 1):
+            
+            # ดึงข้อมูล BMesh ใหม่ทุกรอบลูป! (สำคัญมาก เพราะโค้ดข้างล่างมีการใช้ bpy.ops)
+            bm = bmesh.from_edit_mesh(me)
+            bm.faces.ensure_lookup_table()
+            tag_layer = bm.faces.layers.int.get("temp_island_tag")
+            
+            bpy.ops.mesh.select_all(action='DESELECT')
+            
+            island_has_faces = False
+            for f in bm.faces:
+                if f[tag_layer] == current_id:
+                    f.select = True
+                    f[tag_layer] = 0  # ลบแท็กทิ้งเพื่อไม่ให้ Mesh ที่โดน Duplicate ติดแท็กไปด้วย
+                    island_has_faces = True
+                    
+            bmesh.update_edit_mesh(me)
+            
+            if not island_has_faces:
+                continue
+
+            print(f"--- Processing Island {current_id}/{num_islands} ---")
+
+            # ----------------------------------------------------
+            # ส่วนโค้ดการทำงานหลักของคุณ (ทำงานกับ Island ที่ถูก Isolate ไว้แล้ว)
+            # ----------------------------------------------------
+            print(f"--- Processing Island {island_id}/{num_islands} ---")
+            
+            print("Find material index")
+            material = duckx_tools.decal_ring_mat
+            ob = bpy.context.active_object
+            mat = False
+            if material is not None:
+                for slot_idx, slot in enumerate(ob.material_slots):
+                    if slot.material == material:
+                        print("Index Match")
+                        ob.active_material_index = slot_idx
+                        mat = True
+                        break
+                if mat == False:
+                    print("Add material to slot and assign to object")
+                    ob.data.materials.append(material)
+                    if material is not None:
+                        mat_found = False
+                        for slot_idx, slot in enumerate(ob.material_slots):
+                            if slot.material == material:
+                                print("Index Match")
+                                ob.active_material_index = slot_idx
+                                mat_found = True
+                                break
+                        if not mat_found:
+                            print("Add material to slot and assign to object")
+                            ob.data.materials.append(material)
+                            ob.active_material_index = len(ob.material_slots) - 1  
                 else:
                     print("Material not found")
                     self.report({"INFO"}, "Material not found")
-        else:
-            print("Material not found")
-            self.report({"INFO"} ,"Material not found")
-        bpy.ops.object.material_slot_assign()
-
-        faces_a = []
-        for face in bm.faces:
-            if face.select:
-                faces_a.append(face)
-
-        #Find Oreint
-        bpy.ops.mesh.select_more()
-        
-        face_data = []
-        for face in bm.faces:
-            if face.select:
-                area = face.calc_area()
-                face_data.append([face, area])
-        face_data = sorted(face_data, key=lambda x: x[1], reverse=True)
-        bpy.ops.mesh.select_all(action='DESELECT')
-        for index in range(len(face_data)):
-            if self.orient < len(face_data):
-                if index ==  self.orient:
-                    print(face_data[index])
-                    face_data[index][0].select = True
             else:
-                face_data[0][0].select = True    
-             
-        #func_core.select_face_by_size("L")
-        bpy.ops.duckx_tools.orienfromselect()
-        bpy.ops.mesh.select_all(action='DESELECT')
+                print("Material not found")
+                self.report({"INFO"} ,"Material not found")
+                
+            bpy.ops.object.material_slot_assign()
 
-        for face in faces_a:
-            face.select = True
+            faces_a = []
+            for face in bm.faces:
+                if face.select:
+                    faces_a.append(face)
+
+            #Find Oreint
+            bpy.ops.mesh.select_more()
             
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
-        bpy.ops.mesh.mark_sharp()
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
-        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=0)
-        func_core.move_selected_uv_island(-2, 0.5)
+            face_data = []
+            for face in bm.faces:
+                if face.select:
+                    area = face.calc_area()
+                    face_data.append([face, area])
+            face_data = sorted(face_data, key=lambda x: x[1], reverse=True)
+            bpy.ops.mesh.select_all(action='DESELECT')
+            
+            for index in range(len(face_data)):
+                if self.orient < len(face_data):
+                    if index == self.orient:
+                        print(face_data[index])
+                        face_data[index][0].select = True
+                else:
+                    face_data[0][0].select = True    
+                
+            bpy.ops.duckx_tools.orienfromselect()
+            bpy.ops.mesh.select_all(action='DESELECT')
 
-        
-        #Create Ring
-        bpy.ops.mesh.duplicate_move(MESH_OT_duplicate={"mode":1}, TRANSFORM_OT_translate={"value":(0, 0, 0), "orient_type":'GLOBAL', "orient_matrix":((0, 0, 0), (0, 0, 0), (0, 0, 0)), "orient_matrix_type":'GLOBAL'})
-        bpy.ops.transform.translate(value=(decalStart), orient_type='Face')
-        
-        faces_a.clear()
-        for face in bm.faces:
-            if face.select:
-                faces_a.append(face)
-        
-        bpy.ops.mesh.extrude_region_move(TRANSFORM_OT_translate={"value":(decalEnd), "orient_type":'Face',})
-        bpy.ops.mesh.delete(type='FACE')
+            for face in faces_a:
+                face.select = True
+                
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
+            bpy.ops.mesh.mark_sharp()
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
+            bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=0)
+            func_core.move_selected_uv_island(-2, 0.5)
+            
+            #Create Ring
+            bpy.ops.mesh.duplicate_move(MESH_OT_duplicate={"mode":1}, TRANSFORM_OT_translate={"value":(0, 0, 0), "orient_type":'GLOBAL', "orient_matrix":((0, 0, 0), (0, 0, 0), (0, 0, 0)), "orient_matrix_type":'GLOBAL'})
+            bpy.ops.transform.translate(value=(decalStart), orient_type='Face')
+            
+            faces_a.clear()
+            for face in bm.faces:
+                if face.select:
+                    faces_a.append(face)
+            
+            bpy.ops.mesh.extrude_region_move(TRANSFORM_OT_translate={"value":(decalEnd), "orient_type":'Face',})
+            bpy.ops.mesh.delete(type='FACE')
 
-        for face in faces_a:
-            face.select = True
-        
-        bpy.ops.duckx_tools.invert_in_loose_parts()
-        bpy.ops.mesh.duplicate_move(MESH_OT_duplicate={"mode":1}, TRANSFORM_OT_translate={"value":(0, 0, 0), "orient_type":'GLOBAL', "orient_matrix":((0, 0, 0), (0, 0, 0), (0, 0, 0)), "orient_matrix_type":'GLOBAL'})
-        
-        faces_b = []
-        for face in bm.faces:
-            if face.select:
-                faces_b.append(face)
-        
-        bpy.ops.mesh.normals_make_consistent(inside=False)
-        bpy.ops.transform.shrink_fatten(value=self.offset, use_even_offset=True, mirror=True)
-        bpy.ops.mesh.select_all(action='DESELECT')
+            for face in faces_a:
+                face.select = True
+            
+            bpy.ops.duckx_tools.invert_in_loose_parts()
+            bpy.ops.mesh.duplicate_move(MESH_OT_duplicate={"mode":1}, TRANSFORM_OT_translate={"value":(0, 0, 0), "orient_type":'GLOBAL', "orient_matrix":((0, 0, 0), (0, 0, 0), (0, 0, 0)), "orient_matrix_type":'GLOBAL'})
+            
+            faces_b = []
+            for face in bm.faces:
+                if face.select:
+                    faces_b.append(face)
+            
+            bpy.ops.mesh.normals_make_consistent(inside=False)
+            bpy.ops.transform.shrink_fatten(value=self.offset, use_even_offset=True, mirror=True)
+            bpy.ops.mesh.select_all(action='DESELECT')
 
-        for face in faces_a:
-            face.select = True
-       
-        bpy.ops.mesh.select_linked(delimit={'NORMAL'})
-        bpy.ops.mesh.select_more()
-        bpy.ops.mesh.select_linked(delimit={'NORMAL'})
-        bpy.ops.mesh.select_more()
-        bpy.ops.mesh.select_linked(delimit={'NORMAL'})
-        bpy.ops.mesh.select_more()
-        bpy.ops.mesh.delete(type='FACE')
+            for face in faces_a:
+                face.select = True
+            
+            bpy.ops.mesh.select_linked(delimit={'NORMAL'})
+            bpy.ops.mesh.select_more()
+            bpy.ops.mesh.select_linked(delimit={'NORMAL'})
+            bpy.ops.mesh.select_more()
+            bpy.ops.mesh.select_linked(delimit={'NORMAL'})
+            bpy.ops.mesh.select_more()
+            bpy.ops.mesh.delete(type='FACE')
 
-        # for face in faces_b:
-        #     face.select = True
+            #Mark Seam
+            bpy.ops.mesh.select_all(action='DESELECT')
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
+            
+            seam_found = False
+            for face in faces_b:
+                for edge in face.edges:
+                    if len(edge.link_faces) == 2:
+                        edge.seam  = True
+                        seam_found = True
+                        break
+                if seam_found:
+                    break  
 
-        #Mark Seam
-        bpy.ops.mesh.select_all(action='DESELECT')
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
-        
-        seam_found = False
-        for face in faces_b:
-            for edge in face.edges:
-                if len(edge.link_faces) == 2:
-                    edge.seam  = True
-                    seam_found = True
-                    break
-            if seam_found:
-                break  
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
+            for face in faces_b:
+                face.select = True
 
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
-        for face in faces_b:
-            face.select = True
+            #Unwarp UV
+            bpy.ops.uv.unwrap(method='ANGLE_BASED')
+            func_core.move_selected_uv_island(2, 0.5)
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
+            bpy.ops.mesh.mark_sharp()
+            bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
 
-        #Unwarp UV
-        bpy.ops.uv.unwrap(method='ANGLE_BASED')
-        func_core.move_selected_uv_island(2, 0.5)
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
-        bpy.ops.mesh.mark_sharp()
-        bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
+            # อัปเดต Mesh ท้ายลูป เพื่อเซฟการเปลี่ยนแปลง และเตรียมส่งต่อให้รอบถัดไป
+            bmesh.update_edit_mesh(me)
 
+        # ==========================================
+        # 4. ลบ Layer ชั่วคราวทิ้งหลังทำงานเสร็จสมบูรณ์
+        # ==========================================
+        bm = bmesh.from_edit_mesh(me)
+        tag_layer = bm.faces.layers.int.get("temp_island_tag")
+        if tag_layer:
+            bm.faces.layers.int.remove(tag_layer)
         bmesh.update_edit_mesh(me)
 
 
