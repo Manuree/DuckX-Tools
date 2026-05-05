@@ -39,11 +39,25 @@ def _duckx_ensure_keymap(_):
 
 
 def register():
-    preferences.register()
-    properties.register()
-    ui.register()
-    icon_reg.register()
-    reg_operators()
+    # Patch register_class to avoid "already registered" warnings
+    _orig_register = bpy.utils.register_class
+    def _safe_register(cls):
+        if hasattr(bpy.types, cls.__name__):
+            try:
+                bpy.utils.unregister_class(getattr(bpy.types, cls.__name__))
+            except Exception:
+                pass
+        _orig_register(cls)
+    
+    bpy.utils.register_class = _safe_register
+    try:
+        icon_reg.register()
+        preferences.register()
+        properties.register()
+        ui.register()
+        reg_operators()
+    finally:
+        bpy.utils.register_class = _orig_register
      
 
     settings = func_core.read_json("setting.json")
@@ -63,8 +77,8 @@ def unregister():
     preferences.unregister()
     properties.unregister()
     ui.unregister()
-    icon_reg.unregister()
     unreg_operators()
+    icon_reg.unregister()
 
     if _duckx_ensure_keymap in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_duckx_ensure_keymap)
