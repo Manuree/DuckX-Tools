@@ -1,28 +1,14 @@
-import os
-import importlib
-import inspect
+"""Shared helper modules reused by feature files under ``operators/``.
 
-# Get the current directory
-current_dir = os.path.dirname(__file__)
+Plain Python modules (no Blender classes) are imported by
+``core.auto_load`` as it walks the ``operators`` package, but nothing
+gets registered from them since they define no registrable classes —
+they simply become normal importable modules.
 
-# Dictionary to store all functions
-all_functions = {}
+Prefer explicit imports from the feature files that need them, e.g.::
 
-# Find all .py files in the current directory
-for file in os.listdir(current_dir):
-    if file.endswith('.py') and not file.startswith('__'):
-        # Get module name without .py
-        module_name = file[:-3]
-        
-        # Import the module
-        module = importlib.import_module(f'.{module_name}', package=__package__)
-        
-        # Get all functions from the module 
-        for name, obj in inspect.getmembers(module):
-            if inspect.isfunction(obj):
-                # Add function to dictionary and make it available
-                all_functions[name] = obj
-                globals()[name] = obj
+    from .func_core import uv_tools
+    uv_tools.rotate_selected_uv_island(90)
 
-# Create __all__ list
-__all__ = list(all_functions.keys())
+rather than wildcard-importing everything into this namespace.
+"""

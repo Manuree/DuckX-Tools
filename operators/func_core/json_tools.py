@@ -1,34 +1,31 @@
-# addon/operators/func_core/json_tools.py
+"""Read/write JSON files next to the add-on root."""
+
 import json
 import os
 from typing import Any, Dict, Optional
 
+
 def get_addon_root() -> str:
-    """คืน path ของโฟลเดอร์ราก Add-on (ไต่ขึ้นจากตำแหน่งไฟล์นี้)"""
+    """Return the add-on package root (parent of ``operators/``)."""
     return os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-    # __file__ -> func_core -> operators -> addon(root)
+
 
 def read_json(filename: str, default: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """
-    อ่านไฟล์ JSON (filename เป็นชื่อไฟล์ เช่น 'setting.json')
-    คืน dict หรือ default ถ้าไม่มีไฟล์
-    """
+    """Load ``filename`` from the add-on root. Returns ``default`` (or ``{}``) on miss/error."""
+    fallback = default if default is not None else {}
     path = os.path.join(get_addon_root(), filename)
     if not os.path.exists(path):
-        return default if default is not None else {}
+        return fallback
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not isinstance(data, dict):
-            return default if default is not None else {}
-        return data
+        return data if isinstance(data, dict) else fallback
     except Exception:
-        return default if default is not None else {}
+        return fallback
+
 
 def write_json(filename: str, data: Dict[str, Any]) -> bool:
-    """
-    เขียน dict ลงไฟล์ JSON (filename เป็นชื่อไฟล์ เช่น 'setting.json')
-    """
+    """Atomically write ``data`` to ``filename`` under the add-on root."""
     path = os.path.join(get_addon_root(), filename)
     tmp_path = path + ".tmp"
     try:

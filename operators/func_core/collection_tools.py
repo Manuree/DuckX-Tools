@@ -1,55 +1,59 @@
-import bpy
-
+"""Collection lookup / visibility / membership helpers."""
 
 from contextlib import suppress
 
+import bpy
 
+_COLLECTION_COLOR_ICONS = {
+    "NONE": "OUTLINER_COLLECTION",
+    "COLOR_01": "COLLECTION_COLOR_01",
+    "COLOR_02": "COLLECTION_COLOR_02",
+    "COLOR_03": "COLLECTION_COLOR_03",
+    "COLOR_04": "COLLECTION_COLOR_04",
+    "COLOR_05": "COLLECTION_COLOR_05",
+    "COLOR_06": "COLLECTION_COLOR_06",
+    "COLOR_07": "COLLECTION_COLOR_07",
+    "COLOR_08": "COLLECTION_COLOR_08",
+}
 
 
 def collections_from_selected_objects(context):
-    """อ่านคอลเลคชันที่ถูกเลือกใน Outliner (รองรับ VIEW_LAYER)"""
-    found = []
-    """อ่านคอลเลคชันที่ถูกเลือกใน Outliner (รองรับ VIEW_LAYER) — แบบทนทานต่อเวอร์ชัน"""
+    """Collections selected in any Outliner, with active-layer fallback."""
     found = []
 
-    def add_coll(c):
-        if c and isinstance(c, bpy.types.Collection) and c not in found:
-            found.append(c)
+    def add_coll(coll):
+        # Scene master collection is an embedded ID — cannot be stored in PointerProperty.
+        if (
+            coll
+            and isinstance(coll, bpy.types.Collection)
+            and not getattr(coll, "is_embedded_data", False)
+            and coll not in found
+        ):
+            found.append(coll)
 
-    wm = getattr(context, "window_manager", None)
-    if not wm:
-        wm = bpy.context.window_manager if hasattr(bpy.context, "window_manager") else None
-
+    wm = getattr(context, "window_manager", None) or bpy.context.window_manager
     if wm:
         for win in wm.windows:
             scr = getattr(win, "screen", None)
             if not scr:
                 continue
-            for area in getattr(scr, "areas", []):
-                if getattr(area, "type", None) != 'OUTLINER':
+            for area in scr.areas:
+                if area.type != "OUTLINER":
                     continue
-
-                regions = getattr(area, "regions", None) or []
-                for region in regions:
-                    if getattr(region, "type", None) != 'WINDOW':
+                for region in area.regions:
+                    if region.type != "WINDOW":
                         continue
-
-                    # บางรุ่น temp_override จะ throw ถ้า args ไม่ครบ/ไม่รองรับ
                     with suppress(Exception):
                         with context.temp_override(window=win, area=area, region=region):
-                            sel = getattr(context, "selected_ids", []) or []
-                            if not sel:
-                                continue
-                            for it in sel:
+                            for it in getattr(context, "selected_ids", []) or []:
                                 if isinstance(it, bpy.types.Collection):
                                     add_coll(it)
                                 elif isinstance(getattr(it, "collection", None), bpy.types.Collection):
                                     add_coll(it.collection)
                                 elif isinstance(it, bpy.types.Object):
-                                    for c in getattr(it, "users_collection", []) or []:
+                                    for c in it.users_collection:
                                         add_coll(c)
 
-    # fallback: ถ้าไม่เจออะไรเลย ใช้ active layer collection
     if not found:
         vl = getattr(context, "view_layer", None)
         alc = getattr(vl, "active_layer_collection", None) if vl else None
@@ -58,106 +62,78 @@ def collections_from_selected_objects(context):
 
     return found
 
-def hide_collection(collection_name: str, hide_viewport: bool = True):
-    layer_collections = bpy.context.view_layer.layer_collection
 
-    def find_layer_collection(layer_collection, name):
-        # เดิม: if layer_collection.name == name:
-        if getattr(layer_collection, "collection", None) and layer_collection.collection.name == name:
-            return layer_collection
-        for child in layer_collection.children:
-            found = find_layer_collection(child, name)
-            if found:
-                return found
-        return None
-
-    target_layer_collection = find_layer_collection(layer_collections, collection_name)
-    if target_layer_collection:
-        target_layer_collection.hide_viewport = hide_viewport
-    else:
-        print(f"Collection '{collection_name}' not found")
+def _find_layer_collection(layer_collection, name):
+    coll = getattr(layer_collection, "collection", None)
+    if coll and coll.name == name:
+        return layer_collection
+    for child in layer_collection.children:
+        found = _find_layer_collection(child, name)
+        if found:
+            return found
+    return None
 
 
-def select_objects_in_collection(collection_name):
-    # ตรวจสอบว่ามีคอลเลคชันชื่อนั้นหรือไม่
+def hide_collection(collection_name: str, hide_viewport: bool = True) -> bool:
+    target = _find_layer_collection(bpy.context.view_layer.layer_collection, collection_name)
+    if target is None:
+        return False
+    target.hide_viewport = hide_viewport
+    return True
+
+
+def select_objects_in_collection(collection_name) -> bool:
     collection = bpy.data.collections.get(collection_name)
-    if collection:
-        # ยกเลิกการเลือกวัตถุทั้งหมดก่อน
-        bpy.ops.object.select_all(action='DESELECT')
+    if collection is None:
+        return False
 
-        # เลือกวัตถุทั้งหมดในคอลเลคชันนั้น
-        for obj in collection.objects:
-            obj.select_set(True)
-        
-        # ตั้งวัตถุที่เลือกอันแรกเป็น active
-        if collection.objects:
-            bpy.context.view_layer.objects.active = collection.objects[0]
-        
-        print(f"Selected all objects in collection '{collection_name}'")
-    else:
-        print(f"Collection '{collection_name}' not found")
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in collection.objects:
+        obj.select_set(True)
+    if collection.objects:
+        bpy.context.view_layer.objects.active = collection.objects[0]
+    return True
+
 
 def get_hierarchy_collections(collection):
-    collections_list = []
+    """Names of ``collection``, all ancestors, and all descendants (unique)."""
+    names = set()
 
-    # Traverse upward to get all parents
-    def find_parent(collection):
-        for coll in bpy.data.collections:
-            if collection.name in coll.children:
-                return coll
+    def find_parent(coll):
+        for candidate in bpy.data.collections:
+            if coll.name in candidate.children:
+                return candidate
         return None
 
-    # Traverse downward to get all children
-    def traverse_children(collection):
-        collections_list.append(collection.name)
-        for child in collection.children:
-            traverse_children(child)
+    def walk_children(coll):
+        names.add(coll.name)
+        for child in coll.children:
+            walk_children(child)
 
-    # Add the collection itself
-    collections_list.append(collection.name)
-
-    # Traverse up to parent collections
+    names.add(collection.name)
     parent = find_parent(collection)
     while parent:
-        collections_list.append(parent.name)
+        names.add(parent.name)
         parent = find_parent(parent)
+    walk_children(collection)
+    return list(names)
 
-    # Traverse down to child collections
-    traverse_children(collection)
-
-    # Remove duplicates (in case a collection is both parent and child)
-    collections_list = list(set(collections_list))
-
-    return collections_list
 
 def collection_color_icon(coll: bpy.types.Collection) -> str:
-    tag = getattr(coll, "color_tag", "NONE")
-    mapping = {
-        "NONE":     "OUTLINER_COLLECTION",
-        "COLOR_01": "COLLECTION_COLOR_01",
-        "COLOR_02": "COLLECTION_COLOR_02",
-        "COLOR_03": "COLLECTION_COLOR_03",
-        "COLOR_04": "COLLECTION_COLOR_04",
-        "COLOR_05": "COLLECTION_COLOR_05",
-        "COLOR_06": "COLLECTION_COLOR_06",
-        "COLOR_07": "COLLECTION_COLOR_07",
-        "COLOR_08": "COLLECTION_COLOR_08",
-    }
-    return mapping.get(tag, "OUTLINER_COLLECTION")
+    return _COLLECTION_COLOR_ICONS.get(getattr(coll, "color_tag", "NONE"), "OUTLINER_COLLECTION")
 
-def move_to_collection(collection):
+
+def move_to_collection(collection) -> int:
+    """Unlink selected objects from every collection and link into ``collection``.
+
+    Returns the number of objects moved, or 0 if ``collection`` is falsy.
+    """
     if not collection:
-        print(f"Collection '{collection.name}' does not exist!")
-    else:
-        # วัตถุที่เลือกในปัจจุบัน
-        selected_objects = bpy.context.selected_objects
-
-        for obj in selected_objects:
-            # ลบวัตถุออกจากคอลเลคชันปัจจุบันทั้งหมด
-            for obj_collection in obj.users_collection:
-                obj_collection.objects.unlink(obj)
-
-            # ลิงก์วัตถุไปยังคอลเลคชันเป้าหมาย
+        return 0
+    selected = list(bpy.context.selected_objects)
+    for obj in selected:
+        for src in list(obj.users_collection):
+            src.objects.unlink(obj)
+        if obj.name not in collection.objects:
             collection.objects.link(obj)
-
-        print(f"Moved {len(selected_objects)} object(s) to collection '{collection.name}'.")
+    return len(selected)

@@ -1,0 +1,18 @@
+{
+    "order": [
+        "correct_face",
+        "orient_global",
+        "orient_select",
+        "orient_pivot",
+        "uv_control",
+        "invert_seam",
+        "uv_rot_m90",
+        "uv_rot_p90",
+        "scale_zero",
+        "boundary_sharp",
+        "delete_loose",
+        "remove_ring_loop",
+        "couple_merge",
+        "measure"
+    ]
+}

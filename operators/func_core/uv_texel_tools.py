@@ -1,24 +1,17 @@
+"""Texel density utilities (average pixels-per-unit for selected faces
+or a whole mesh, plus scaling UVs to reach a target density).
+
+Ported from ``_old/operators/func_core/uv_texel_tools.py``.
+
+Not called by any operator yet; kept ready for when a Texel Density
+feature is ported into ``operators/``.
+"""
+
 import bpy
 import bmesh
 
 from math import sqrt
-from mathutils import Matrix, Vector
-from contextlib import contextmanager
-import math
-
-
-# -------------------------------------------------
-# Texel Density utilities
-# -------------------------------------------------
-
-def _poly_area_2d(pts):
-    area = 0.0
-    n = len(pts)
-    for i in range(n):
-        x1, y1 = pts[i]
-        x2, y2 = pts[(i + 1) % n]
-        area += x1 * y2 - x2 * y1
-    return abs(area) * 0.5
+from mathutils import Vector
 
 
 def _gather_selection(obj):
@@ -45,12 +38,10 @@ def _gather_selection(obj):
 
     if in_edit:
         if uv_sync:
-            # Face selection defines UV selection
             any_face_sel = any(f.select for f in bm.faces)
             faces = [f for f in bm.faces if (f.select if any_face_sel else True)]
             uv_loops = [l[uv_layer].uv for f in faces for l in f.loops]
         else:
-            # UV loop selection explicitly
             uv_loops = [l[uv_layer].uv for f in bm.faces for l in f.loops if l[uv_layer].select]
             faces = [f for f in bm.faces if any(l[uv_layer].select for l in f.loops)] or bm.faces[:]
     else:
@@ -63,7 +54,6 @@ def _gather_selection(obj):
     for f in faces:
         world_area += f.calc_area()
         poly = [l[uv_layer].uv.copy() for l in f.loops]
-        # local polygon area function (shoelace)
         area = 0.0
         n = len(poly)
         for i in range(n):
@@ -114,14 +104,13 @@ def set_texel_density(obj, target_px_per_unit: float, texture_size: int):
             bm.free()
         raise RuntimeError("Active UV map not found")
 
-    # Reuse the same selection logic to get the exact UV loops to transform
     _, _, uvs = _gather_selection(obj)
     if not uvs:
         if free_after:
             bm.free()
         return
 
-    c = Vector((sum(u.x for u in uvs)/len(uvs), sum(u.y for u in uvs)/len(uvs)))
+    c = Vector((sum(u.x for u in uvs) / len(uvs), sum(u.y for u in uvs) / len(uvs)))
     for uv in uvs:
         uv[:] = c + (uv - c) * scale
 

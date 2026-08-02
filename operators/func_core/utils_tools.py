@@ -1,255 +1,221 @@
-import bpy
-import bmesh
+"""Selection, cursor, and misc UI helpers shared by feature files."""
 
-import urllib.request
-import zipfile
 import os
 import subprocess
-import json
-import textwrap
-from math import radians, cos, sin, degrees, atan2, pi
-from math import sqrt
-from mathutils import Matrix, Vector
-from contextlib import contextmanager
-from contextlib import suppress
-import math
+import sys
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+_INDEX_SELECT_MODE = {
+    "vertex": ("verts", "VERT"),
+    "edge": ("edges", "EDGE"),
+    "face": ("faces", "FACE"),
+}
 
 
+# --- Selection ------------------------------------------------------------
 
-# Select Tools Function
 def select_object_by_name(name):
-    if name in bpy.data.objects:
-        obj = bpy.data.objects[name]
-        obj.select_set(True)
-        bpy.context.view_layer.objects.active = obj
-        return True
-    else:
+    obj = bpy.data.objects.get(name)
+    if obj is None:
         return False
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    return True
 
-def deselect_objects_by_name(name_list):
-    for obj in bpy.context.scene.objects:
-        if obj.name in name_list:
-            obj.select_set(False)
-            
 
 def deselect_object_by_name(name):
     obj = bpy.data.objects.get(name)
-    if obj:
-        obj.select_set(False)
+    if obj is None:
+        return
+    obj.select_set(False)
+    if bpy.context.view_layer.objects.active == obj:
         bpy.context.view_layer.objects.active = None
 
+
+def deselect_objects_by_name(name_list):
+    names = set(name_list) if not isinstance(name_list, (str, bytes)) else {name_list}
+    for obj in bpy.context.scene.objects:
+        if obj.name in names:
+            obj.select_set(False)
+
+
 def objects_to_list():
-    items = []
-    selected_objects = bpy.context.selected_objects
-    for obj in selected_objects:
-        items.append(obj.name)
-    return items
+    return [obj.name for obj in bpy.context.selected_objects]
 
-def select_face_by_size(size=""):
-    # Get the active object in Edit Mode
-    bpy.ops.object.mode_set(mode='EDIT')
+
+def select_face_by_size(size="L"):
+    """Select the smallest (``S``) or largest (``L``) face on the active mesh."""
     obj = bpy.context.active_object
-    if obj and obj.type == 'MESH' and bpy.context.mode == 'EDIT_MESH':
-        bpy.ops.mesh.select_all(action='DESELECT')
-        bm = bmesh.from_edit_mesh(obj.data)
-        
-        # Find the face with the largest area
-        a_face = None
-        if size == "S":
-            f_area = float('inf')
-        elif size == "L":
-            f_area = 0.0
-        else:
-            print("Intut S or L")
-        for face in bm.faces:
-            area = face.calc_area()
-            if size == "S":
-                if area < f_area:
-                    f_area = area
-                    a_face = face
-            elif size == "L":
-                if area > f_area:
-                    f_area = area
-                    a_face = face
-        
-        # Select the largest face
-        if a_face:
-            a_face.select_set(True)
-        
-        bmesh.update_edit_mesh(obj.data)
-
-def select_face_by_index(obj, face_index):
-    if obj.type != 'MESH':
-        print(f"{obj.name} is not a mesh object")
+    if not (obj and obj.type == "MESH"):
         return
-    bpy.ops.object.mode_set(mode='OBJECT')
+
+    if bpy.context.mode != "EDIT_MESH":
+        bpy.ops.object.mode_set(mode="EDIT")
+
+    bm = bmesh.from_edit_mesh(obj.data)
+    if not bm.faces:
+        return
+
+    bpy.ops.mesh.select_all(action="DESELECT")
+    pick = min if size == "S" else max
+    target = pick(bm.faces, key=lambda f: f.calc_area())
+    target.select_set(True)
+    bmesh.update_edit_mesh(obj.data)
+
+
+def select_mesh_element_by_index(obj, element_type, index):
+    """Select a single vert/edge/face by index on ``obj``.
+
+    ``element_type`` is one of ``"vertex"``, ``"edge"``, ``"face"``.
+    Returns True on success, False if the object isn't a mesh or the
+    index is out of range.
+    """
+    if obj is None or obj.type != "MESH":
+        return False
+
+    entry = _INDEX_SELECT_MODE.get(element_type)
+    if entry is None:
+        return False
+    attr_name, _select_mode = entry
+
+    was_edit = obj.mode == "EDIT"
+    if was_edit:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
     mesh = obj.data
     bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.faces.ensure_lookup_table()
-    for face in bm.faces:
-        face.select = False
-    if face_index < len(bm.faces):
-        bm.faces[face_index].select = True
-        print(f"Selected face index: {face_index}")
-    else:
-        print(f"Face index {face_index} out of range")
-    
-    bm.to_mesh(mesh)
-    bm.free()
-    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        bm.from_mesh(mesh)
+        elements = getattr(bm, attr_name)
+        elements.ensure_lookup_table()
+        for elem in elements:
+            elem.select = False
+        if index < 0 or index >= len(elements):
+            return False
+        elements[index].select = True
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
+
+    bpy.ops.object.mode_set(mode="EDIT")
+    return True
+
 
 def select_vertex_by_index(obj, vertex_index):
-    if obj.type != 'MESH':
-        print(f"{obj.name} is not a mesh object")
-        return
-    bpy.ops.object.mode_set(mode='OBJECT')
-    mesh = obj.data
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.verts.ensure_lookup_table()
-    for vex in bm.verts:
-        vex.select = False
-    if vertex_index < len(bm.verts):
-        bm.verts[vertex_index].select = True
-        print(f"Selected face index: {vertex_index}")
-    else:
-        print(f"Face index {vertex_index} out of range")
-    
-    bm.to_mesh(mesh)
-    bm.free()
-    bpy.ops.object.mode_set(mode='EDIT')
+    return select_mesh_element_by_index(obj, "vertex", vertex_index)
+
 
 def select_edge_by_index(obj, edge_index):
-    if obj.type != 'MESH':
-        print(f"{obj.name} is not a mesh object")
-        return
-    bpy.ops.object.mode_set(mode='OBJECT')
-    mesh = obj.data
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.edges.ensure_lookup_table()
-    for edge in bm.edges:
-        edge.select = False
-    if edge_index < len(bm.edges):
-        bm.edges[edge_index].select = True
-        print(f"Selected face index: {edge_index}")
-    else:
-        print(f"Face index {edge_index} out of range")
-    
-    bm.to_mesh(mesh)
-    bm.free()
-    bpy.ops.object.mode_set(mode='EDIT')    
+    return select_mesh_element_by_index(obj, "edge", edge_index)
 
 
+def select_face_by_index(obj, face_index):
+    return select_mesh_element_by_index(obj, "face", face_index)
 
-# 3D Cursor Tools
+
+# --- 3D Cursor ------------------------------------------------------------
+
 def store_cursor_position():
     cursor = bpy.context.scene.cursor
-    
-    cursor_data = {
-        'location': cursor.location.copy(),
-        'rotation_euler': cursor.rotation_euler.copy()
+    return {
+        "location": cursor.location.copy(),
+        "rotation_euler": cursor.rotation_euler.copy(),
     }
-    return cursor_data
+
 
 def restore_cursor_position(cursor_data):
-    if not cursor_data or 'location' not in cursor_data:
+    if not cursor_data or "location" not in cursor_data:
         return False
-    
-    try:
-        cursor = bpy.context.scene.cursor
-        
-        # Restore location
-        cursor.location = cursor_data['location']
-        
-        # Restore rotation if available
-        if 'rotation_euler' in cursor_data:
-            cursor.rotation_euler = cursor_data['rotation_euler']
-        return True
-        
-    except Exception as e:
-        print(f"Error restoring cursor position: {str(e)}")
-        return False
+    cursor = bpy.context.scene.cursor
+    cursor.location = cursor_data["location"]
+    if "rotation_euler" in cursor_data:
+        cursor.rotation_euler = cursor_data["rotation_euler"]
+    return True
+
 
 def get_cursor_location():
     return bpy.context.scene.cursor.location.copy()
 
+
 def set_cursor_location(location):
-    try:
-        if isinstance(location, (list, tuple)):
-            location = Vector(location)
-        
-        bpy.context.scene.cursor.location = location
-        return True
-        
-    except Exception as e:
-        print(f"Error setting cursor location: {str(e)}")
-        return False
-
-def reset_cursor_to_origin():
-    try:
-        cursor = bpy.context.scene.cursor
-        cursor.location = (0.0, 0.0, 0.0)
-        cursor.rotation_euler = (0.0, 0.0, 0.0)
-        return True
-        
-    except Exception as e:
-        print(f"Error resetting cursor: {str(e)}")
-        return False
-
-#Object data tools
-def compare_colors(color1, color2):
-    # Define a tolerance for floating-point comparisons
-    epsilon = 0.001
-
-    # Compare each component of the color tuple
-    for c1, c2 in zip(color1, color2):
-        if abs(c1 - c2) > epsilon:
-            return False
-
+    if isinstance(location, (list, tuple)):
+        location = Vector(location)
+    bpy.context.scene.cursor.location = location
     return True
 
-def refresh_panel():
-    for area in bpy.context.workspace.screens[0].areas:
-                if area.type == 'VIEW_3D':
-                    for region in area.regions:
-                        if region.type == 'UI':
-                            region.tag_redraw()
-                            break
 
-def message_box(message = "", title = "Message Box", icon = 'INFO'):
-    def draw(self, context):
-        self.layout.label(text=message)
-    bpy.context.window_manager.popup_menu(draw, title = title, icon = icon)
+def reset_cursor_to_origin():
+    cursor = bpy.context.scene.cursor
+    cursor.location = (0.0, 0.0, 0.0)
+    cursor.rotation_euler = (0.0, 0.0, 0.0)
+    return True
+
+
+# --- Object / UI misc -----------------------------------------------------
+
+def compare_colors(color1, color2, epsilon=0.001):
+    return all(abs(c1 - c2) <= epsilon for c1, c2 in zip(color1, color2))
+
+
+def refresh_panel():
+    """Tag every visible 3D View UI region for redraw."""
+    screen = getattr(bpy.context, "screen", None)
+    if screen is None:
+        wm = bpy.context.window_manager
+        window = wm.windows[0] if wm.windows else None
+        screen = window.screen if window else None
+    if screen is None:
+        return
+    for area in screen.areas:
+        if area.type != "VIEW_3D":
+            continue
+        for region in area.regions:
+            if region.type == "UI":
+                region.tag_redraw()
+
+
+def message_box(message="", title="Message Box", icon="INFO"):
+    def draw(self, _context):
+        for line in str(message).split("\n"):
+            self.layout.label(text=line)
+
+    bpy.context.window_manager.popup_menu(draw, title=title, icon=icon)
+
 
 def focus_object_in_outliner():
-    #pass
-    try:
-        for area in [a for a in bpy.context.screen.areas if a.type == 'OUTLINER']:
-            for region in [r for r in area.regions if r.type == 'WINDOW']:
-                override = {'area':area, 'region': region}
-                bpy.ops.outliner.show_active(override)
-    except:
-        for area in [a for a in bpy.context.screen.areas if a.type == 'OUTLINER']:
-            for region in [r for r in area.regions if r.type == 'WINDOW']:
-                try:
-                    with bpy.context.temp_override(area=area, region=region):
-                        bpy.ops.outliner.show_active()
-                except:
-                    pass
+    screen = bpy.context.screen
+    if screen is None:
+        return
+    for area in screen.areas:
+        if area.type != "OUTLINER":
+            continue
+        for region in area.regions:
+            if region.type != "WINDOW":
+                continue
+            try:
+                with bpy.context.temp_override(area=area, region=region):
+                    bpy.ops.outliner.show_active()
+            except Exception:
+                pass
+
 
 def clipboard(value):
+    """Copy ``value`` to the system clipboard. Returns True on success."""
+    value_str = str(value)
     try:
-        # Convert the value to a string before copying
-        value_str = str(value)
-
-        # Use the appropriate command based on the operating system
-        if subprocess.os.name == "nt":  # Windows
+        if os.name == "nt":
             subprocess.run(["clip"], input=value_str, text=True, check=True)
-        else:  # Linux or macOS
+        elif sys.platform == "darwin":
             subprocess.run(["pbcopy"], input=value_str.encode("utf-8"), check=True)
-
-        print("Value copied to clipboard successfully.")
-    except Exception as e:
-        print(f"An error occurred: {e}")
+        else:
+            subprocess.run(
+                ["xclip", "-selection", "clipboard"],
+                input=value_str.encode("utf-8"),
+                check=True,
+            )
+        return True
+    except Exception:
+        return False

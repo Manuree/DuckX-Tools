@@ -1,29 +1,35 @@
+"""Addon preferences (overlay settings used by tools like UV Control).
+
+``AddonPreferences`` is one of the base classes ``core.auto_load``
+auto-registers (see ``_ALLOWED_BASES``), so this file is a normal
+plug-in feature file like any other under ``operators/`` — no manual
+wiring needed anywhere else.
+
+Ported from ``_old/preferences.py``.
+"""
+
 import bpy
 from bpy.types import AddonPreferences
-from bpy.props import (
-    BoolProperty, IntProperty, FloatVectorProperty, FloatProperty
-)
+from bpy.props import BoolProperty, EnumProperty, IntProperty, FloatVectorProperty
 
-# ปรับ import ให้ตรงแพ็กเกจคุณ
-from .operators.func_core import draw_handler as dh
+from .func_core import draw_handler as dh
 
+# operators/preferences.py's __package__ is "<addon_pkg>.operators";
+# AddonPreferences.bl_idname must match the *root* addon package.
+ADDON_ID = __package__.rsplit(".", 1)[0]
 
-ADDON_ID = __package__
+_KEYMAP_KEY_ITEMS = tuple((ch, ch, f"Key {ch}") for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
 
 def get_prefs():
-    """ใช้เรียก prefs จากไฟล์อื่น ๆ ได้อย่างปลอดภัย"""
+    """Safe accessor for this addon's preferences from any other file."""
     addon = bpy.context.preferences.addons.get(ADDON_ID)
     return addon.preferences if addon else None
 
-def _prefs():
-    """คืนค่า preferences ของแอดออนนี้อย่างปลอดภัย"""
-    addon = bpy.context.preferences.addons.get(__package__)
-    return getattr(addon, "preferences", None) if addon else None
-
 
 def _apply_frame_from_prefs():
-    """ทำให้ draw handler สอดคล้องกับค่าใน Preferences"""
-    pr = _prefs()
+    """Sync the overlay draw handler with the current preferences."""
+    pr = get_prefs()
     if not pr:
         return
     if pr.overlay_frame_enable:
@@ -37,23 +43,50 @@ def _apply_frame_from_prefs():
 
 
 class DuckXPrefs(AddonPreferences):
-    bl_idname = ADDON_ID  # ให้ตรงชื่อแพ็กเกจของแอดออน
+    bl_idname = ADDON_ID
 
-    # Custom color
+    # --- DuckXMenu keymap (edited from SETTING tab; applied via operators/keymap.py)
+    keymap_enabled: BoolProperty(
+        name="Keymap Enabled",
+        default=False,
+        description="Whether the DuckX Tools menu shortcut is active",
+    )
+    keymap_key: EnumProperty(
+        name="Key",
+        description="Keyboard key that opens the DuckX Tools menu",
+        items=_KEYMAP_KEY_ITEMS,
+        default="D",
+    )
+    keymap_ctrl: BoolProperty(
+        name="Ctrl",
+        description="Require Ctrl modifier",
+        default=False,
+    )
+    keymap_alt: BoolProperty(
+        name="Alt",
+        description="Require Alt modifier",
+        default=False,
+    )
+    keymap_shift: BoolProperty(
+        name="Shift",
+        description="Require Shift modifier",
+        default=False,
+    )
+
     overlay_custom_color: BoolProperty(
-        name="Custom Color",default=False,
-        description="Enable custom color for all overlay",)
+        name="Custom Color", default=False,
+        description="Enable custom color for all overlay",
+    )
 
-    # ----- Overlay flags (ตัวเดียวกับที่คุณเคยเก็บใน JSON/Scene) -----
     overlay_correct_face_att: BoolProperty(
         name="Correct Face Attributes",
         default=True,
         description="Show overlay for correcting face attributes",
     )
-    overlay_uv_rotation: BoolProperty(
-        name="UV Rotation",
+    overlay_uv_control: BoolProperty(
+        name="UV Control",
         default=True,
-        description="Show overlay for UV rotation helper",
+        description="Show overlay for UV Control helper",
     )
     overlay_boundary_tools: BoolProperty(
         name="Boundary Tools",
@@ -61,7 +94,6 @@ class DuckXPrefs(AddonPreferences):
         description="Show overlay for boundary tools",
     )
 
-    # ----- Frame (กรอบสีเขียว) -----
     overlay_frame_enable: BoolProperty(
         name="Show Green Frame",
         default=False,
@@ -96,7 +128,7 @@ class DuckXPrefs(AddonPreferences):
 
         col.label(text="Overlays", icon="OVERLAY")
         col.prop(self, "overlay_correct_face_att")
-        col.prop(self, "overlay_uv_rotation")
+        col.prop(self, "overlay_uv_control")
         col.prop(self, "overlay_boundary_tools")
 
         col.separator()
@@ -111,23 +143,12 @@ class DuckXPrefs(AddonPreferences):
         box.prop(self, "overlay_frame_margin")
 
 
-# --- register hooks (ตัวอย่าง; รวมกับของเดิมคุณ) ---
-classes = (DuckXPrefs,)
-
 def register():
-    for cls in classes:
-        bpy.utils.register_class(cls)
-
-    # ถ้าผู้ใช้เปิดแอดออนตอนที่ Blender เปิดไฟล์อยู่แล้ว
-    # ทำให้ draw handler ตรงกับค่าปัจจุบันของ prefs ทันที
+    # If the addon was already enabled when the file was opened, make
+    # sure the draw handler matches the current preferences right away.
     _apply_frame_from_prefs()
 
 
 def unregister():
-    # ปิดกรอบก่อนถอดคลาส (กัน handler ค้าง)
-    pr = _prefs()
-    if pr:
-        dh.draw_handler_stop()
-
-    for cls in reversed(classes):
-        bpy.utils.unregister_class(cls)
+    # Stop the overlay before the class goes away, to avoid a stale handler.
+    dh.draw_handler_stop()
