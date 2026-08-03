@@ -17,18 +17,18 @@ class Duckx_OT_TransferFromActive(Operator):
     bl_description = "Transfer transform channels from the active object to the other selected ones"
     bl_options = {"REGISTER", "UNDO"}
 
-    location_x: BoolProperty(name="X", default=False)
-    location_y: BoolProperty(name="Y", default=False)
-    location_z: BoolProperty(name="Z", default=False)
-    rotation_x: BoolProperty(name="X", default=False)
-    rotation_y: BoolProperty(name="Y", default=False)
-    rotation_z: BoolProperty(name="Z", default=False)
-    scale_x: BoolProperty(name="X", default=False)
-    scale_y: BoolProperty(name="Y", default=False)
-    scale_z: BoolProperty(name="Z", default=False)
-    dimensions_x: BoolProperty(name="X", default=False)
-    dimensions_y: BoolProperty(name="Y", default=False)
-    dimensions_z: BoolProperty(name="Z", default=False)
+    location_x: BoolProperty(name="Location", default=False)
+    location_y: BoolProperty(name="Location", default=False)
+    location_z: BoolProperty(name="Location", default=False)
+    rotation_x: BoolProperty(name="Rotation", default=False)
+    rotation_y: BoolProperty(name="Rotation", default=False)
+    rotation_z: BoolProperty(name="Rotation", default=False)
+    scale_x: BoolProperty(name="Scale", default=False)
+    scale_y: BoolProperty(name="Scale", default=False)
+    scale_z: BoolProperty(name="Scale", default=False)
+    dimensions_x: BoolProperty(name="Dimensions", default=False)
+    dimensions_y: BoolProperty(name="Dimensions", default=False)
+    dimensions_z: BoolProperty(name="Dimensions", default=False)
 
     @classmethod
     def poll(cls, context):
@@ -60,9 +60,7 @@ class Duckx_OT_TransferFromActive(Operator):
 
     def draw(self, context):
         layout = self.layout
-        layout.label(text="Copy Location:")
         self._draw_axis_row(layout, "location")
-        layout.label(text="Copy Rotation:")
         self._draw_axis_row(layout, "rotation")
 
         if self._any("dimensions"):
@@ -73,7 +71,6 @@ class Duckx_OT_TransferFromActive(Operator):
                 **icons("blender", "ERROR"),
             )
         else:
-            layout.label(text="Copy Scale:")
             self._draw_axis_row(layout, "scale")
 
         if self._any("scale"):
@@ -84,7 +81,6 @@ class Duckx_OT_TransferFromActive(Operator):
                 **icons("blender", "ERROR"),
             )
         else:
-            layout.label(text="Copy Dimensions:")
             self._draw_axis_row(layout, "dimensions")
 
     def execute(self, context):

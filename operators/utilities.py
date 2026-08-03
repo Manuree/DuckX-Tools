@@ -516,24 +516,25 @@ def draw_correct_face(self, context, layout, props):
         )
 
 
-def draw_add_empty(self, context, layout, props):
-    layout.operator(
+def draw_edit_helpers(self, context, layout, props):
+    row = layout.row(align=True)
+
+    col = row.column(align=True)
+    sub = col.row(align=True)
+    sub.operator(
         Duckx_OT_AddEmpty.bl_idname,
         text="Add Empty",
         **icons("blender", "EMPTY_ARROWS"),
     )
-
-
-def draw_edit_helpers(self, context, layout, props):
-    row = layout.row(align=True)
-    col = row.column(align=True)
-    col.operator(
+    sub.operator(
         Duckx_OT_ScaleZero.bl_idname,
         text="Scale 0",
         **icons("blender", "DOT"),
     )
     col.operator(Duckx_OT_CoupleMergeVertex.bl_idname, text="Couple Merge Vertex")
+
     col = row.column(align=True)
+    col.scale_x=1.25
     col.operator(
         Duckx_OT_DuplicateAndSeparate.bl_idname,
         text="Dup & Sep",
@@ -666,7 +667,6 @@ def _draw_menu_footer(self, context):
 
 _PANEL_SECTIONS = (
     ("Correct Face", draw_correct_face, None, False, -5, True),
-    ("Add Empty", draw_add_empty, "MESH", False, 5, False),
     ("Edit Helpers", draw_edit_helpers, "MESH", False, 15, False),
     ("Boundary", draw_boundary, "MESH", False, 18, False),
     ("Run Script", draw_run_script, "UTIL", True, 0, False),
