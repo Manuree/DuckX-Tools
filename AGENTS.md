@@ -29,15 +29,32 @@ add or remove a feature.
 
 ## Dev workflow
 
-Editor-agnostic — use PowerShell from any terminal (see [`dev.ps1`](dev.ps1)):
+Editor-agnostic — Windows: [`dev.ps1`](dev.ps1); Linux / Cloud Agents: [`dev.sh`](dev.sh):
 
 | Task | How |
 |---|---|
-| Run Blender with the add-on linked | `.\dev.ps1` → launches Blender with [`dev_run.py`](dev_run.py) |
-| Headless check (enable only, exit) | `.\dev.ps1 check` |
-| Hot-reload the add-on in a running Blender | `.\dev.ps1 reload` → touches [`.reload_trigger`](.reload_trigger); `dev_run.py`'s watcher does a full module purge + re-enable |
-| Blender executable path | Set env `DUCKX_BLENDER` to your `blender.exe` (optional; `dev.ps1` has a default) |
+| Run Blender with the add-on linked | `.\dev.ps1` / `./dev.sh` → launches Blender with [`dev_run.py`](dev_run.py) |
+| Headless check (enable only, exit) | `.\dev.ps1 check` / `./dev.sh check` |
+| Hot-reload the add-on in a running Blender | `.\dev.ps1 reload` / `./dev.sh reload` → touches [`.reload_trigger`](.reload_trigger); `dev_run.py`'s watcher does a full module purge + re-enable |
+| Blender executable path | Set env `DUCKX_BLENDER` (optional; `dev.ps1` has a Windows default; cloud install sets it) |
 | Environment / dependencies | [`pyproject.toml`](pyproject.toml) + `uv.lock` (managed with `uv`); `.venv` has `fake-bpy-module` stubs for editor type-checking only, not a runtime dependency |
+
+## Cursor Cloud specific instructions
+
+Cloud agents run on Ubuntu VMs (not Windows). Setup is defined in
+[`.cursor/environment.json`](.cursor/environment.json) +
+[`.cursor/install.sh`](.cursor/install.sh), which installs Blender 5.2 and
+puts `blender` on `PATH` (`DUCKX_BLENDER` also set).
+
+| Task | Command |
+|---|---|
+| Headless enable-check (primary verification) | `bash ./dev.sh check` |
+| Hot-reload flag (if Blender already running) | `bash ./dev.sh reload` |
+
+Prefer `./dev.sh` over `.\dev.ps1` in cloud sessions. After changing operators
+or core registration code, run `bash ./dev.sh check` and fix enable failures
+before finishing. Do not assume a GPU or interactive Blender UI is available —
+verify via headless enable + targeted Python/`bpy` scripts when needed.
 
 ## Conventions
 
