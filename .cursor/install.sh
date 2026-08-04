@@ -6,7 +6,13 @@ set -euo pipefail
 BLENDER_VERSION="5.2.0"
 BLENDER_DIR="${HOME}/.local/blender-${BLENDER_VERSION}"
 BLENDER_BIN="${BLENDER_DIR}/blender"
-BLENDER_URL="https://download.blender.org/release/Blender5.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+# download.blender.org is often behind a Cloudflare bot challenge (HTTP 403)
+# from cloud VMs; prefer a public release mirror, then fall back to official.
+BLENDER_URLS=(
+  "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+  "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+  "https://download.blender.org/release/Blender5.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+)
 BIN_DIR="${HOME}/.local/bin"
 
 mkdir -p "${BIN_DIR}" "${HOME}/.local"
@@ -24,10 +30,25 @@ fi
 if [[ ! -x "${BLENDER_BIN}" ]]; then
   echo "[install] downloading Blender ${BLENDER_VERSION}..."
   tmp="$(mktemp -d)"
-  curl -fsSL "${BLENDER_URL}" -o "${tmp}/blender.tar.xz"
+  archive="${tmp}/blender.tar.xz"
+  downloaded=0
+  for url in "${BLENDER_URLS[@]}"; do
+    echo "[install] trying ${url}"
+    if curl -fL --retry 2 --retry-delay 2 "${url}" -o "${archive}"; then
+      downloaded=1
+      break
+    fi
+    echo "[install] failed: ${url}" >&2
+    rm -f "${archive}"
+  done
+  if [[ "${downloaded}" -ne 1 ]]; then
+    echo "[install] all Blender download mirrors failed" >&2
+    rm -rf "${tmp}"
+    exit 1
+  fi
   rm -rf "${BLENDER_DIR}"
   mkdir -p "${BLENDER_DIR}"
-  tar -xJf "${tmp}/blender.tar.xz" -C "${BLENDER_DIR}" --strip-components=1
+  tar -xJf "${archive}" -C "${BLENDER_DIR}" --strip-components=1
   rm -rf "${tmp}"
   echo "[install] Blender extracted to ${BLENDER_DIR}"
 else
