@@ -4,10 +4,20 @@
 set -euo pipefail
 
 BLENDER_VERSION="5.2.0"
+BLENDER_SERIES="5.2"
+BLENDER_TARBALL="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
 BLENDER_DIR="${HOME}/.local/blender-${BLENDER_VERSION}"
 BLENDER_BIN="${BLENDER_DIR}/blender"
-BLENDER_URL="https://download.blender.org/release/Blender5.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
 BIN_DIR="${HOME}/.local/bin"
+
+# Official host first; fall back to public mirrors because
+# download.blender.org returns HTTP 403 for some datacenter IP ranges
+# (e.g. Cloud Agent VMs).
+BLENDER_URLS=(
+  "https://download.blender.org/release/Blender${BLENDER_SERIES}/${BLENDER_TARBALL}"
+  "https://mirrors.ocf.berkeley.edu/blender/release/Blender${BLENDER_SERIES}/${BLENDER_TARBALL}"
+  "https://mirror.clarkson.edu/blender/release/Blender${BLENDER_SERIES}/${BLENDER_TARBALL}"
+)
 
 mkdir -p "${BIN_DIR}" "${HOME}/.local"
 
@@ -24,12 +34,25 @@ fi
 if [[ ! -x "${BLENDER_BIN}" ]]; then
   echo "[install] downloading Blender ${BLENDER_VERSION}..."
   tmp="$(mktemp -d)"
-  curl -fsSL "${BLENDER_URL}" -o "${tmp}/blender.tar.xz"
+  downloaded=""
+  for url in "${BLENDER_URLS[@]}"; do
+    echo "[install]   trying ${url}"
+    if curl -fsSL "${url}" -o "${tmp}/blender.tar.xz"; then
+      downloaded="${url}"
+      break
+    fi
+    echo "[install]   -> failed, trying next source"
+  done
+  if [[ -z "${downloaded}" ]]; then
+    echo "[install] ERROR: could not download Blender from any source." >&2
+    rm -rf "${tmp}"
+    exit 1
+  fi
   rm -rf "${BLENDER_DIR}"
   mkdir -p "${BLENDER_DIR}"
   tar -xJf "${tmp}/blender.tar.xz" -C "${BLENDER_DIR}" --strip-components=1
   rm -rf "${tmp}"
-  echo "[install] Blender extracted to ${BLENDER_DIR}"
+  echo "[install] Blender extracted to ${BLENDER_DIR} (from ${downloaded})"
 else
   echo "[install] Blender ${BLENDER_VERSION} already present"
 fi

@@ -56,6 +56,21 @@ or core registration code, run `bash ./dev.sh check` and fix enable failures
 before finishing. Do not assume a GPU or interactive Blender UI is available —
 verify via headless enable + targeted Python/`bpy` scripts when needed.
 
+Non-obvious gotchas:
+
+- `download.blender.org` returns HTTP 403 for the Cloud Agent VM IP ranges,
+  so `.cursor/install.sh` tries public mirrors (OCF / Clarkson) as a fallback.
+  If Blender ever fails to download, add/adjust a mirror in the `BLENDER_URLS`
+  list there rather than assuming the network is down (general egress works).
+- Several DuckX tools (e.g. the Measure operators / `func_core.metric_tools`)
+  copy their result to the clipboard via `xclip`, which forks a daemon that
+  keeps the inherited stdout fd open. If you pipe a headless
+  `blender --background --python ...` run through another command
+  (`| grep`, `| tee`, ...) it will appear to hang forever waiting for EOF.
+  Redirect Blender's output to a file instead (e.g.
+  `blender --background --python x.py </dev/null > out.log 2>&1`) and grep the
+  file afterward.
+
 ## Conventions
 
 - Every registrable module (class-containing file) exposes `register()` /
