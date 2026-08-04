@@ -814,13 +814,31 @@ class DUCKX_OT_ui_overlay_input(bpy.types.Operator):
 
 
 # ---------- Public API ----------
+def _nested_layout_defaults(parent, position, padding):
+    """Root containers keep a viewport inset + panel padding; nested ones
+    (``panel.row()`` / ``.column()`` / ``.box()``, or ``parent=...``) default
+    to flush ``position=(0, 0)`` and ``padding=0`` so children don't inherit
+    the root 20px inset and poke past the parent — the bug that made the
+    UI toolkit demo's buttons overflow the panel."""
+    if position is None:
+        position = (0, 0) if parent is not None else (20, 20)
+    if padding is None:
+        padding = 0 if parent is not None else 8
+    return position, padding
+
+
 def box(fill=None, stroke=None, stroke_width=1.0, size=None,
-        position=(20, 20), align=Align.TOP_LEFT, padding=8, corner_radius=0,
+        position=None, align=Align.TOP_LEFT, padding=None, corner_radius=0,
         parent=None):
     """Create a ``Box`` — the main container element. Draws a filled/
     stroked rectangle and lays out anything added to it via ``.add()``.
     Anchors to the 3D View region unless ``parent`` (another Box) is
     given, in which case it nests inside that box's content area.
+
+    Defaults depend on nesting: a root box uses ``position=(20, 20)`` and
+    ``padding=8``; a nested box (``parent=...`` or ``some_box.box()``)
+    uses ``position=(0, 0)`` and ``padding=0`` so it sits flush in its
+    parent's content rect. Pass either explicitly to override.
 
     Hugs its children by default (``size=None``, same as ``row()``/
     ``column()``) — see ``Box.measure()`` for exactly how that's derived
@@ -830,6 +848,7 @@ def box(fill=None, stroke=None, stroke_width=1.0, size=None,
     right-anchored button — nest a ``row()``/``column()`` instead, which
     is built for exactly that). Pass an explicit ``size=(w, h)`` to fix
     it, like before."""
+    position, padding = _nested_layout_defaults(parent, position, padding)
     element = Box(fill=fill, stroke=stroke, stroke_width=stroke_width, size=size,
                   position=position, align=align, padding=padding, corner_radius=corner_radius)
     if parent is not None:
@@ -886,8 +905,8 @@ def _make_linear_layout(cls, gap, main_align, padding, size, position, align,
     return element
 
 
-def row(gap=8, main_align="start", padding=8, size=None,
-        position=(20, 20), align=Align.TOP_LEFT,
+def row(gap=8, main_align="start", padding=None, size=None,
+        position=None, align=Align.TOP_LEFT,
         fill=None, stroke=None, stroke_width=1.0, corner_radius=0,
         parent=None):
     """Create a ``Row`` — a flex-like container that lays children out
@@ -912,6 +931,10 @@ def row(gap=8, main_align="start", padding=8, size=None,
         toolbar.button("A", size=(28, 28), align=draw_handler.Align.CENTER)
         toolbar.button("B", size=(28, 28), align=draw_handler.Align.CENTER)
 
+    Nested rows default to ``position=(0, 0)`` and ``padding=0`` (root
+    rows keep the viewport inset / padding); see
+    ``_nested_layout_defaults``.
+
     A child's own ``align`` still applies for cross-axis (vertical)
     positioning within the row — e.g. ``Align.TOP``/``CENTER``/``BOTTOM``
     — see ``Row``'s docstring for why the horizontal component of that
@@ -922,12 +945,13 @@ def row(gap=8, main_align="start", padding=8, size=None,
     nested arbitrarily deep in one another (same as ``Box.row()``, just
     spelled as a keyword arg instead of a method call — see above).
     """
+    position, padding = _nested_layout_defaults(parent, position, padding)
     return _make_linear_layout(Row, gap, main_align, padding, size, position, align,
                                 fill, stroke, stroke_width, corner_radius, parent)
 
 
-def column(gap=8, main_align="start", padding=8, size=None,
-           position=(20, 20), align=Align.TOP_LEFT,
+def column(gap=8, main_align="start", padding=None, size=None,
+           position=None, align=Align.TOP_LEFT,
            fill=None, stroke=None, stroke_width=1.0, corner_radius=0,
            parent=None):
     """Create a ``Column`` — a flex-like container that lays children out
@@ -936,6 +960,7 @@ def column(gap=8, main_align="start", padding=8, size=None,
     ``align`` controls its horizontal (cross-axis) position — e.g.
     ``Align.LEFT``/``CENTER``/``RIGHT``.
     """
+    position, padding = _nested_layout_defaults(parent, position, padding)
     return _make_linear_layout(Column, gap, main_align, padding, size, position, align,
                                 fill, stroke, stroke_width, corner_radius, parent)
 

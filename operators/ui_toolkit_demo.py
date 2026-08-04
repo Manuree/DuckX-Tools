@@ -55,22 +55,26 @@ def _build_demo_overlay():
     # learn. (The free-function + parent=/.add() form still works
     # everywhere too, see draw_handler's module docstring.)
     #
+    # Nested `.row()`/`.column()` default to position=(0, 0) and
+    # padding=0 (unlike root containers), so buttons stay inside the
+    # panel instead of inheriting the root 20px viewport inset.
+    #
     # `panel` itself is left at its default size=None: it has exactly one
-    # child (`content`, a TOP_LEFT-anchored Column at position (0, 0)),
-    # so Box.measure() hugs it to exactly content's own auto-computed
-    # size + padding — no need to hand-sum the 6 rows' heights here, and
-    # nothing to keep in sync if a row below changes size.
+    # child (`content`, a TOP_LEFT-anchored Column), so Box.measure()
+    # hugs it to exactly content's own auto-computed size + padding —
+    # no need to hand-sum the 6 rows' heights here, and nothing to keep
+    # in sync if a row below changes size.
     panel = draw_handler.box(
         fill=(0.05, 0.05, 0.05, 0.75), stroke=(1, 1, 1, 1), stroke_width=1,
         position=(215, 50), align=draw_handler.Align.TOP_LEFT,
         padding=_PANEL_PADDING, corner_radius=8,
     )
-    content = panel.column(gap=8, padding=0, position=(0, 0), align=draw_handler.Align.TOP_LEFT)
+    content = panel.column(gap=8, align=draw_handler.Align.TOP_LEFT)
 
     # Row 0: title text + a small "x" close button pushed to the far
     # right — the row's one deliberate use of an explicit size +
     # main_align="space_between" (see the module-level comment above).
-    title_row = content.row(padding=0, size=(_CONTENT_WIDTH, 24), main_align="space_between")
+    title_row = content.row(size=(_CONTENT_WIDTH, 24), main_align="space_between")
     title_row.button(
         "UI Toolkit Demo", size=(200, 24), align=draw_handler.Align.CENTER,
         fill=None, stroke=None,
@@ -85,7 +89,7 @@ def _build_demo_overlay():
 
     # Row 1: a single button, sized to hug the row to the full content
     # width all on its own.
-    row_a = content.row(padding=0)
+    row_a = content.row()
     row_a.button(
         "button A", size=(_CONTENT_WIDTH, 30), align=draw_handler.Align.CENTER,
         fill=(0.2, 0.55, 0.95, 1.0), stroke=(1, 1, 1, 0.5),
@@ -95,7 +99,7 @@ def _build_demo_overlay():
     # Row 2: two buttons splitting that same width evenly.
     bc_gap = 8
     bc_width = (_CONTENT_WIDTH - bc_gap) / 2.0
-    row_bc = content.row(gap=bc_gap, padding=0)
+    row_bc = content.row(gap=bc_gap)
     for label in ("button B", "button C"):
         row_bc.button(
             label, size=(bc_width, 30), align=draw_handler.Align.CENTER,
@@ -114,7 +118,7 @@ def _build_demo_overlay():
         "Z": (0.3, 0.45, 0.85, 1.0),
     }
     for axis, color in axis_colors.items():
-        axis_row = content.row(gap=axis_gap, padding=0)
+        axis_row = content.row(gap=axis_gap)
         axis_row.button(
             axis, size=(axis_label_w, 26), align=draw_handler.Align.CENTER,
             fill=None, stroke=None,
