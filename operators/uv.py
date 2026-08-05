@@ -687,14 +687,14 @@ class Duckx_OT_UVControl(Operator):
         if event.value in {'PRESS', 'REPEAT'}:
             if event.type == 'Q':
                 self.islands = not event.shift
-                self.angle = 90.0
+                self.angle = -90.0
                 self._apply_rotation(context)
                 context.area.tag_redraw()
                 return {'RUNNING_MODAL'}
 
             if event.type == 'E':
                 self.islands = not event.shift
-                self.angle = -90.0
+                self.angle = 90.0
                 self._apply_rotation(context)
                 context.area.tag_redraw()
                 return {'RUNNING_MODAL'}
@@ -714,9 +714,9 @@ class Duckx_OT_UVControl(Operator):
         return {'PASS_THROUGH'}
 
     def _apply_rotation(self, context):
-        if not context.area.type == 'IMAGE_EDITOR':
-            angle = self.angle * -1
+        angle = self.angle
 
+        if context.area.type != 'IMAGE_EDITOR':
             if not self.islands:
                 uv_tools.move_selected_uv(0.000001, 0.000001)
                 uv_tools.rotate_selected_uv_island(angle)
@@ -725,20 +725,8 @@ class Duckx_OT_UVControl(Operator):
                 uv_tools.rotate_selected_uv_island(angle)
                 uv_tools.move_selected_uv_island(avg_u, avg_v)
         else:
-            angle = self.angle
-
-            if not context.area.type == 'IMAGE_EDITOR':
-                bpy.context.area.ui_type = 'UV'
-                bpy.context.scene.tool_settings.use_uv_select_sync = False
-                bpy.ops.uv.select_all(action='DESELECT')
-                space_data = context.space_data
-                current_pivot_point = space_data.pivot_point
-                space_data.pivot_point = 'CURSOR'
-                bpy.ops.transform.rotate(value=math.radians(angle), use_proportional_edit=False)
-                space_data.pivot_point = current_pivot_point
-                bpy.context.area.ui_type = 'VIEW_3D'
-            else:
-                bpy.ops.transform.rotate(value=math.radians(angle), use_proportional_edit=False)
+            # Blender's UV transform.rotate uses the opposite sign from our labels.
+            bpy.ops.transform.rotate(value=math.radians(-angle), use_proportional_edit=False)
 
         self.hold_shift = False
         return {'FINISHED'}
